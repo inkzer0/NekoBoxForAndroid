@@ -252,10 +252,17 @@ func (b *BoxInstance) QueryStats(tag, direct string) int64 {
 	return response.Stat.Value
 }
 
+func selectedOutboundTag(selector *group.Selector) string {
+	if selected := selector.Selected("tcp"); selected != nil {
+		return selected.Tag()
+	}
+	return ""
+}
+
 func (b *BoxInstance) SelectOutbound(tag string) bool {
 	if b.selector != nil {
 		b.selectionMu.Lock()
-		before := b.selector.Now()
+		before := selectedOutboundTag(b.selector)
 		selected := b.selector.SelectOutbound(tag)
 		changed := selected && before != tag
 		b.selectionMu.Unlock()

@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eo pipefail
-export GOTOOLCHAIN=go1.25.5
+export GOTOOLCHAIN=go1.26.11
 cd "$(dirname "$0")"
 [ ! -f ./env_java.sh ] || source ./env_java.sh
 source ../buildScript/init/env_ndk.sh

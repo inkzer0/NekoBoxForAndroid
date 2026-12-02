@@ -109,7 +109,6 @@ func TestExternalCertificateReplacement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer store.Close()
 		if len(store.Pool().Subjects()) != 1 || !store.ExclusiveAnchors() {
 			t.Fatal("external roots must replace system roots")
 		}
@@ -215,7 +214,7 @@ func TestProductionSelectorResetAndOutboundStats(t *testing.T) {
 	count := 0
 	intfNB4A = testCallback{func(group, tag string) {
 		count++
-		if first.selector.Now() != tag || group != "proxy" {
+		if selectedOutboundTag(first.selector) != tag || group != "proxy" {
 			t.Error("callback state")
 		}
 		ResetAllConnections(true)
@@ -294,6 +293,31 @@ func TestProductionSniffOverride(t *testing.T) {
 			}
 			if string(data) != want {
 				t.Fatalf("got %.100q want %q", data, want)
+			}
+		})
+	}
+}
+
+func TestSniffCompanionOnlyUsesItsOwnSuccessfulResult(t *testing.T) {
+	names := make([]string, 0, 1)
+	r := sniffOverrideRule{identity: &names[:1][0]}
+	original := M.ParseSocksaddr("192.0.2.1:443")
+	for _, tt := range []struct {
+		name   string
+		names  []string
+		err    error
+		domain string
+		want   string
+	}{
+		{"our-sniff", names, nil, "sniff.test", "sniff.test:443"},
+		{"other-sniff", make([]string, 0, 1), nil, "sniff.test", original.String()},
+		{"failed-sniff", names, sniff.ErrNeedMoreData, "sniff.test", original.String()},
+		{"invalid-domain", names, nil, "invalid name", original.String()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			metadata := adapter.InboundContext{Destination: original, SnifferNames: tt.names, Domain: tt.domain, SniffError: tt.err}
+			if r.Match(&metadata) || metadata.Destination.String() != tt.want {
+				t.Fatalf("companion must continue routing; target = %s, want %s", metadata.Destination, tt.want)
 			}
 		})
 	}

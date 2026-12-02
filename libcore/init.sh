@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eo pipefail
-export GOTOOLCHAIN=go1.25.5
+export GOTOOLCHAIN=go1.26.11
 cd "$(dirname "$0")"
 source ../buildScript/lib/core/get_source_env.sh
 tool_root="$PWD/.build/toolchain"

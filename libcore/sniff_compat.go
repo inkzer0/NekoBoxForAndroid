@@ -7,9 +7,11 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/route/rule"
+	M "github.com/sagernet/sing/common/metadata"
 )
 
-// v1.14 retains the public runtime override flag but no JSON field for it.
+// The upstream sniff action only detects protocol/domain. For enabled app
+// markers, reserve an adjacent rule that restores the opt-in destination override.
 // Consume only the explicit App marker; all other custom JSON stays subject
 // to the official decoder without legacy-field rewriting.
 func sniffCompatibility(config string) (string, []int, error) {
@@ -29,7 +31,9 @@ func sniffCompatibility(config string) (string, []int, error) {
 		return "", nil, err
 	}
 	var indices []int
+	expanded := make([]map[string]json.RawMessage, 0, len(rules))
 	for index, item := range rules {
+		expanded = append(expanded, item)
 		marker, exists := item["_neko_sniff_override"]
 		if !exists {
 			continue
@@ -47,11 +51,14 @@ func sniffCompatibility(config string) (string, []int, error) {
 		}
 		delete(item, "_neko_sniff_override")
 		if enabled {
-			indices = append(indices, index)
+			indices = append(indices, len(expanded)-1)
+			// Decode this placeholder through the official parser. Its Match is
+			// replaced before startup, so it never triggers a second sniff.
+			expanded = append(expanded, map[string]json.RawMessage{"action": json.RawMessage(`"sniff"`)})
 		}
 	}
 	var err error
-	route["rules"], err = json.Marshal(rules)
+	route["rules"], err = json.Marshal(expanded)
 	if err != nil {
 		return "", nil, err
 	}
@@ -63,17 +70,45 @@ func sniffCompatibility(config string) (string, []int, error) {
 	return string(data), indices, err
 }
 
+// The router assigns the exact SnifferNames slice when it attempts this
+// action, including on its UDP and fragmented-QUIC paths. Use a private
+// backing array without changing the slice contents used for sniffing.
 func applySniffCompatibility(router adapter.Router, indices []int) error {
 	rules := router.Rules()
 	for _, index := range indices {
-		if index >= len(rules) {
-			return fmt.Errorf("sniff rule %d missing", index)
+		if index+1 >= len(rules) {
+			return fmt.Errorf("sniff rule %d missing its companion", index)
 		}
 		action, ok := rules[index].Action().(*rule.RuleActionSniff)
 		if !ok {
 			return fmt.Errorf("route rule %d is not a sniff action", index)
 		}
-		action.OverrideDestination = true
+		if _, ok = rules[index+1].Action().(*rule.RuleActionSniff); !ok {
+			return fmt.Errorf("route rule %d has an invalid sniff companion", index)
+		}
+		names := make([]string, len(action.SnifferNames), len(action.SnifferNames)+1)
+		copy(names, action.SnifferNames)
+		action.SnifferNames = names
+		rules[index+1] = &sniffOverrideRule{Rule: rules[index+1], identity: &names[:1][0]}
 	}
 	return nil
+}
+
+type sniffOverrideRule struct {
+	adapter.Rule
+	identity *string
+}
+
+func (r *sniffOverrideRule) Match(metadata *adapter.InboundContext) bool {
+	names := metadata.SnifferNames
+	if cap(names) != 0 && &names[:1][0] == r.identity &&
+		metadata.SniffError == nil && M.IsDomainName(metadata.Domain) {
+		metadata.Destination = M.Socksaddr{
+			Fqdn: metadata.Domain,
+			Port: metadata.Destination.Port,
+		}
+	}
+	// This companion performs only the opt-in metadata adjustment, then
+	// lets the normal ordered route evaluation continue.
+	return false
 }
