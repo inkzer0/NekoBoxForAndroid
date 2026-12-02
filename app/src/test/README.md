@@ -14,7 +14,7 @@ replacing a concurrently opened file; the test reports those refusals and checks
 These tests do not establish Android device networking, background scheduling or file-watch behavior.
 
 `core/` contains additional host contracts for the unchanged libcore constructor and official
-sing-box v1.14.0. Run in an isolated copy alongside the existing `compat_host_test.go` host
+sing-box version pinned by the build. Run in an isolated copy alongside the existing `compat_host_test.go` host
 file list and `dns_callback_test.go`, selecting the platform-specific replacement helper.
 Set `NEKO_GEO_ASSETS` to the verified GeoIP/GeoSite asset directory and
 `NEKO_CONFIG_FIXTURES` to the 37 actual ConfigBuilder fixtures. Do not patch the official Core.
